@@ -13,6 +13,7 @@ Quitar una propiedad   = borrar el .txt.
 No hay que tocar nada mas.
 """
 
+import hashlib
 import html
 import os
 import re
@@ -27,6 +28,11 @@ FOTOS     = os.path.join(RAIZ, "fotos")
 ESTATICOS = os.path.join(RAIZ, "motor", "estaticos")
 PLANTILLAS= os.path.join(RAIZ, "motor", "plantillas")
 SALIDA    = os.path.join(RAIZ, "publicado")
+
+# Netlify conserva esta carpeta entre compilaciones. Guardamos ahi las fotos ya
+# optimizadas: la primera vez cuesta, las siguientes solo se copian. Eso baja el
+# tiempo de compilacion de minutos a segundos y gasta muchisimos menos creditos.
+CACHE = os.path.join(os.environ.get("NETLIFY_BUILD_BASE", RAIZ), "cache", "fotos-crsinmob")
 
 SITIO    = os.environ.get("URL") or os.environ.get("SITIO") or "https://inmobiliariacrsinmob.netlify.app"
 SITIO    = SITIO.rstrip("/")
@@ -211,7 +217,8 @@ def lee_ficha(ruta):
         m = re.search(r"([\d][\d,\.]*)\s*(?:m2|m²)\b", plano, re.I)
         construccion = numero(m.group(1)) if m else None
 
-    recamaras = primer_entero(plano, r"(\d+)\s*(?:rec[aá]maras?|habitaciones?|dormitorios?)")
+    recamaras = primer_entero(plano, r"(\d+)\s*(?:rec[aá]mara|habitaci[oó]n|dormitorio|alcoba)"
+                              r"(?:es|s|n)?")
     banos     = primer_entero(plano, r"(\d+)\s*ba[nñ]os?")
     medios    = primer_entero(plano, r"(\d+)\s*medios?\s*ba[nñ]os?")
     if banos and medios and banos == medios:
@@ -316,38 +323,61 @@ def abre_imagen():
 def procesa_fotos(props):
     Image, ImageOps = abre_imagen()
     total = 0
+    reusadas = [0]
     for p in props:
         destino = os.path.join(SALIDA, "fotos", p["slug"])
         os.makedirs(destino, exist_ok=True)
         salidas = []
         for i, nombre in enumerate(p["imagenes"], 1):
             origen = os.path.join(p["carpeta"], nombre)
-            try:
-                im = Image.open(origen)
-                im = ImageOps.exif_transpose(im)
-                if im.mode not in ("RGB", "L"):
-                    im = im.convert("RGB")
-            except Exception as err:
-                aviso("no pude leer %s (%s)" % (origen, type(err).__name__))
-                continue
+            im = None
+            def abierta():
+                """Solo abre el original si de verdad hay que reconvertirlo."""
+                nonlocal im
+                if im is None:
+                    foto = Image.open(origen)
+                    foto = ImageOps.exif_transpose(foto)
+                    if foto.mode not in ("RGB", "L"):
+                        foto = foto.convert("RGB")
+                    im = foto
+                return im
             base = "%02d" % i
             juego = {}
+            try:
+                huella = hashlib.sha1(("%s|%d|%d" % (
+                    nombre, os.path.getsize(origen), int(os.path.getmtime(origen))
+                )).encode()).hexdigest()[:16]
+            except OSError:
+                huella = None
             for sufijo, ancho, calidad in (("", ANCHO_GRANDE, 78), ("-m", ANCHO_MEDIO, 76), ("-s", ANCHO_CHICO, 72)):
-                copia = im.copy()
-                if copia.width > ancho:
-                    alto = round(copia.height * ancho / copia.width)
-                    copia = copia.resize((ancho, alto), Image.LANCZOS)
                 archivo = base + sufijo + ".jpg"
-                copia.save(os.path.join(destino, archivo), "JPEG",
-                           quality=calidad, optimize=True, progressive=True)
+                final = os.path.join(destino, archivo)
+                guardada = os.path.join(CACHE, "%s-%s%s.jpg" % (p["slug"], huella, sufijo)) if huella else None
+                if guardada and os.path.isfile(guardada):
+                    shutil.copy(guardada, final)
+                    reusadas[0] += 1
+                else:
+                    copia = abierta().copy()
+                    if copia.width > ancho:
+                        alto = round(copia.height * ancho / copia.width)
+                        copia = copia.resize((ancho, alto), Image.LANCZOS)
+                    copia.save(final, "JPEG", quality=calidad, optimize=True, progressive=True)
+                    if guardada:
+                        try:
+                            os.makedirs(CACHE, exist_ok=True)
+                            shutil.copy(final, guardada)
+                        except OSError:
+                            pass
                 juego[sufijo or "g"] = "/fotos/%s/%s" % (p["slug"], archivo)
                 total += 1
-            juego["w"], juego["h"] = im.width, im.height
             salidas.append(juego)
         p["fotos"] = salidas
         if salidas:
             print("   %-12s %2d fotos" % (p["slug"], len(salidas)))
-    print("   %d archivos de imagen generados" % total)
+    if reusadas[0]:
+        print("   %d archivos de imagen (%d reaprovechados del cache)" % (total, reusadas[0]))
+    else:
+        print("   %d archivos de imagen generados" % total)
 
 
 # ------------------------------------------------------------------ fragmentos
@@ -360,7 +390,10 @@ def wa(texto):
 def precio_txt(p):
     if not p["precio"]:
         return "Precio a consultar"
-    return "$" + miles(p["precio"])
+    texto = "$" + miles(p["precio"])
+    if p["operacion"] == "renta":
+        texto += " / mes"
+    return texto
 
 
 def specs(p, largo=False):
