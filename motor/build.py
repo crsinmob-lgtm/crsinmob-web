@@ -287,7 +287,20 @@ def lee_ficha(ruta):
     if not imagenes:
         aviso("fotos/%s no tiene imagenes" % nombre)
 
-    # --- video
+    # --- video propio en videos/<nombre>.mp4 (o .webm / .mov)
+    video_propio = None
+    for d in sorted(os.listdir(RAIZ)):
+        if d.lower() != "videos" or not os.path.isdir(os.path.join(RAIZ, d)):
+            continue
+        carpeta_v = os.path.join(RAIZ, d)
+        for f in sorted(os.listdir(carpeta_v)):
+            base, ext = os.path.splitext(f)
+            if base.lower() == nombre.lower() and ext.lower() in (".mp4", ".webm", ".mov", ".m4v"):
+                video_propio = os.path.join(carpeta_v, f)
+                break
+        break
+
+    # --- video de YouTube, si la ficha trae una liga
     video = None
     m = re.search(r"(?:youtu\.be/|youtube\.com/(?:watch\?v=|shorts/|embed/))([A-Za-z0-9_-]{6,})", crudo)
     if m:
@@ -302,6 +315,7 @@ def lee_ficha(ruta):
         recamaras=recamaras, banos=banos, medios=medios, autos=autos,
         caracteristicas=caracteristicas, parrafos=parrafos,
         imagenes=imagenes, carpeta=carpeta, video=video, vertical=vertical,
+        video_propio=video_propio,
     )
 
 
@@ -603,6 +617,25 @@ def encabezado_pagina(titulo, desc, canonica, imagen, extra_css=True, jsonld="")
            medicion=medicion(), jsonld=jsonld)
 
 
+def copia_videos(props):
+    """Lleva al sitio el video de cada propiedad que tenga uno en videos/."""
+    destino = os.path.join(SALIDA, "videos")
+    copiados = 0
+    for p in props:
+        if not p.get("video_propio"):
+            continue
+        os.makedirs(destino, exist_ok=True)
+        peso = os.path.getsize(p["video_propio"]) / 1e6
+        if peso > 8:
+            aviso("el video de %s pesa %.1f MB; conviene dejarlo abajo de 5 MB" % (p["slug"], peso))
+        shutil.copy(p["video_propio"], os.path.join(destino, p["slug"] + ".mp4"))
+        p["video_url"] = "/videos/%s.mp4" % p["slug"]
+        print("   video %-12s %.1f MB" % (p["slug"], peso))
+        copiados += 1
+    if not copiados:
+        print("   sin videos propios")
+
+
 def aplica_portada(props):
     """Permite cambiar el video, el poster y la musica sin tocar el motor.
 
@@ -772,7 +805,19 @@ def pagina_propiedad(p, props):
   <p class="mas">Toque cualquier fotografía para verla en grande.</p>
 </div></section>''' % (len(p["fotos"]), "".join(celdas)))
 
-    # video
+    # video propio subido al repositorio
+    if p.get("video_url"):
+        cartel = p["fotos"][0]["-m"] if p.get("fotos") else "/estaticos/poster.jpg"
+        out.append('''<section class="sec" style="padding-top:0"><div class="wrap">
+  <div class="sec-hd"><div class="rv"><p class="eyebrow">Recorrido</p><h2>Video de la propiedad</h2></div></div>
+  <div class="vid-propio rv">
+    <video controls preload="none" playsinline poster="{cartel}">
+      <source src="{src}" type="video/mp4">
+    </video>
+  </div>
+</div></section>'''.format(cartel=e(cartel), src=e(p["video_url"])))
+
+    # video de YouTube
     if p["video"]:
         out.append('''<section class="sec" style="padding-top:0"><div class="wrap">
   <div class="sec-hd"><div class="rv"><p class="eyebrow">Recorrido</p><h2>Video de la propiedad</h2></div></div>
@@ -926,6 +971,9 @@ def main():
 
     print("\n-> Optimizando fotos")
     procesa_fotos(props)
+
+    print("\n-> Videos de las propiedades")
+    copia_videos(props)
 
     print("\n-> Copiando estáticos")
     shutil.copytree(ESTATICOS, os.path.join(SALIDA, "estaticos"))
