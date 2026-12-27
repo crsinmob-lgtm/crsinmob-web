@@ -51,8 +51,8 @@ $$("[data-words]").forEach(function(el){
 });
 
 /* ---- precarga ---- */
-var pre = $("#pre"), pct = $("#pct"), pbar = $("#pbar"), hero = $("#hero"), vid = $("#vid");
-var flash = $("#flash");
+var pre = $("#pre"), pct = $("#pct"), pbar = $("#pbar"), hero = $("#hero");
+var fondo = $$(".hero-bg img"), nFoto = 0, giro = null;
 
 
 /* La pantalla de carga solo sale mientras el sitio carga de verdad, y una
@@ -75,11 +75,14 @@ function entrar(){
 function done(){ entrar(); }
 
 function arrancaHero(){
-  if (vid && !RM){
-    vid.classList.add("in2");
-    try { vid.playbackRate = .62; } catch (err) {}
-    vid.play().catch(function(){});
-  }
+  if (!fondo.length || giro) return;
+  fondo[0].classList.add("ver");
+  if (RM || fondo.length < 2) return;
+  giro = setInterval(function(){
+    fondo[nFoto].classList.remove("ver");
+    nFoto = (nFoto + 1) % fondo.length;
+    fondo[nFoto].classList.add("ver");
+  }, 3500);
 }
 
 function saltar(){
@@ -107,19 +110,6 @@ if (RM || YA_VISTA){
       setTimeout(done, 280);
     }
   }, 60);
-}
-
-/* ---- el video se disuelve y vuelve a empezar ---- */
-if (vid && !RM){
-  vid.addEventListener("ended", function(){
-    vid.classList.add("rew");
-    if (flash){ flash.classList.remove("on"); void flash.offsetWidth; flash.classList.add("on"); }
-    setTimeout(function(){
-      try { vid.currentTime = 0; } catch(e){}
-      vid.play().catch(function(){});
-      vid.classList.remove("rew");
-    }, 820);
-  });
 }
 
 /* ---- marquesinas ---- */
