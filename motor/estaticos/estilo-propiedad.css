@@ -70,3 +70,9 @@ body.lock{overflow:hidden}
 @media(max-width:560px){.gal a:first-child{grid-column:span 2;grid-row:auto;aspect-ratio:4/3}
   .otras{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---- video propio de la propiedad ---- */
+.vid-propio{display:flex;justify-content:center;background:var(--navy);border-radius:4px;
+  overflow:hidden;padding:clamp(10px,1.6vw,22px)}
+.vid-propio video{max-height:min(78vh,760px);max-width:100%;width:auto;height:auto;
+  display:block;border-radius:2px;background:#000}
