@@ -637,10 +637,9 @@ def copia_videos(props):
 
 
 def aplica_portada(props):
-    """Permite cambiar el video, el poster y la musica sin tocar el motor.
+    """Permite cambiar el poster y la musica sin tocar el motor.
 
     Basta con poner los archivos en la carpeta portada/ de la raiz:
-        portada/*.mp4       -> video de la portada
         portada/poster.jpg  -> opcional; si no esta, se usa la foto principal
         portada/musica.mp3  -> musica de fondo del sitio
         portada/intro.mp3   -> sonido de la pantalla de carga
@@ -666,18 +665,6 @@ def aplica_portada(props):
     os.makedirs(destino_media, exist_ok=True)
     cambios = []
 
-    videos = [f for f in dentro if f.lower().endswith((".mp4", ".webm", ".mov", ".m4v"))]
-    if videos:
-        ruta = os.path.join(origen, videos[0])
-        peso = os.path.getsize(ruta) / 1e6
-        if not videos[0].lower().endswith(".mp4"):
-            aviso("%s no es .mp4; algunos navegadores no lo reproducen" % videos[0])
-        if peso > 6:
-            aviso("el video de portada pesa %.1f MB; conviene dejarlo abajo de 5 MB "
-                  "para que cargue rapido en celular" % peso)
-        shutil.copy(ruta, os.path.join(destino_media, "hero.mp4"))
-        cambios.append("video %s (%.1f MB)" % (videos[0], peso))
-
     for nombres, hacia, etiqueta in (
             (("poster.jpg", "poster.jpeg", "poster.png"),
              os.path.join(SALIDA, "estaticos", "poster.jpg"), "poster"),
@@ -690,9 +677,9 @@ def aplica_portada(props):
             shutil.copy(ruta, hacia)
             cambios.append(etiqueta)
 
-    # si cambio el video y no hay poster propio, usamos la mejor foto del
-    # inventario para que el primer instante no muestre un cuadro ajeno
-    if videos and not busca("poster.jpg", "poster.jpeg", "poster.png"):
+    # si no hay poster propio, usamos la mejor foto del inventario: sirve de
+    # respaldo para las tarjetas y para la vista previa al compartir la liga
+    if not busca("poster.jpg", "poster.jpeg", "poster.png"):
         mejor = next((q["fotos"][0] for q in props if q.get("fotos")), None)
         if mejor:
             shutil.copy(os.path.join(SALIDA, mejor["g"].lstrip("/")),
@@ -713,6 +700,18 @@ def pagina_portada(props):
         grupo = galeria[i % len(galeria)]
         return grupo[min(i // max(1, len(galeria)), len(grupo) - 1)][tam]
 
+    # fondo de la portada: la foto principal de las primeras propiedades,
+    # encimadas para el zoom lento con fundido cruzado
+    principales = [p["fotos"][0]["g"] for p in props if p.get("fotos")][:5]
+    if not principales:
+        principales = ["/estaticos/poster.jpg"]
+    hero_fotos = "\n    ".join(
+        '<img%s src="%s" alt="" %s>' % (
+            ' class="ver"' if i == 0 else "",
+            e(ruta),
+            'fetchpriority="high"' if i == 0 else 'loading="lazy"')
+        for i, ruta in enumerate(principales))
+
     tarjetas = "\n".join(tarjeta(p, i) for i, p in enumerate(props, 1))
     marquee = "|".join(zonas) if zonas else "Jalisco"
     desc = ("Compra, venta y asesoría patrimonial en Jalisco. %d propiedades en %s, "
@@ -725,6 +724,7 @@ def pagina_portada(props):
         "JSONLD": jsonld_portada(props),
         "MEDICION": medicion(),
         "MARQUEE": marquee,
+        "HERO_FOTOS": hero_fotos,
         "ZONAS": zonas_html,
         "NCOL": str(ncol),
         "CIFRAS": bloque_cifras(props, zonas),
