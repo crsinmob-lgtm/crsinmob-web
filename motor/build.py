@@ -690,6 +690,40 @@ def aplica_portada(props):
         print("   portada propia (%s): %s" % (os.path.basename(origen), ", ".join(cambios)))
 
 
+def sella_estaticos():
+    """Le pone una firma a los enlaces del CSS y el JS.
+
+    Sin esto, el navegador de quien ya visito el sitio sigue usando la copia
+    guardada del estilo anterior y no ve los cambios. Con la firma, cada vez
+    que cambia el archivo cambia su direccion y el navegador lo vuelve a pedir.
+    """
+    firmas = {}
+    carpeta = os.path.join(SALIDA, "estaticos")
+    for f in sorted(os.listdir(carpeta)):
+        if f.endswith((".css", ".js")):
+            datos = open(os.path.join(carpeta, f), "rb").read()
+            firmas[f] = hashlib.sha1(datos).hexdigest()[:8]
+    if not firmas:
+        return
+
+    patron = re.compile(r'(/estaticos/([\w.-]+\.(?:css|js)))')
+    def marca(m):
+        return m.group(1) + ("?v=" + firmas[m.group(2)] if m.group(2) in firmas else "")
+
+    tocados = 0
+    for raiz, _, archivos in os.walk(SALIDA):
+        for a in archivos:
+            if not a.endswith(".html"):
+                continue
+            ruta = os.path.join(raiz, a)
+            texto = open(ruta, encoding="utf-8").read()
+            nuevo = patron.sub(marca, texto)
+            if nuevo != texto:
+                open(ruta, "w", encoding="utf-8").write(nuevo)
+                tocados += 1
+    print("   firma de estilo y guion en %d páginas" % tocados)
+
+
 def pagina_portada(props):
     plantilla = open(os.path.join(PLANTILLAS, "portada.html"), encoding="utf-8").read()
     zonas_html, zonas, ncol = bloque_zonas(props)
@@ -997,6 +1031,8 @@ def main():
         pagina_simple("Gracias", "Mensaje recibido",
                       "Gracias por escribirnos. Le respondemos a la brevedad, normalmente el mismo día.",
                       ("Ver propiedades", "/#propiedades")))
+
+    sella_estaticos()
 
     hoy = date.today().isoformat()
     urls = ['<url><loc>%s/</loc><lastmod>%s</lastmod><priority>1.0</priority></url>' % (SITIO, hoy)]
